@@ -1,13 +1,12 @@
 package main
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
 	"os"
-	"os/signal"
 	"syscall"
-	"time"
+
+	"github.com/samber/do/v2"
 
 	"orderservice/internal/app"
 	"orderservice/internal/config"
@@ -24,13 +23,18 @@ func main() {
 		Level: cfg.LogLevel,
 	}))
 
+	i := do.New()
+	do.ProvideValue(i, cfg)
+	do.ProvideValue(i, logger)
+
 	devMode := os.Getenv("DEV_MODE") == "true"
-	srv, cleanup, err := app.Build(cfg, logger, devMode)
+	app.RegisterProviders(i, devMode)
+
+	srv, err := do.Invoke[*http.Server](i)
 	if err != nil {
 		logger.Error("failed to build app", "error", err)
 		os.Exit(1)
 	}
-	defer cleanup()
 
 	go func() {
 		logger.Info("server starting", "addr", cfg.HTTPAddr)
@@ -40,14 +44,5 @@ func main() {
 		}
 	}()
 
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
-
-	logger.Info("shutting down server")
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer shutdownCancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		logger.Error("server shutdown error", "error", err)
-	}
+	i.ShutdownOnSignals(syscall.SIGTERM, os.Interrupt)
 }
