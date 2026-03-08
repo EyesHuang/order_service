@@ -2,34 +2,46 @@ package cache
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"sync"
 	"time"
 )
 
+type cacheEntry struct {
+	value     []byte
+	expiresAt time.Time // zero means no expiry
+}
+
 type MemoryCache struct {
 	mu    sync.RWMutex
-	store map[string][]byte
+	store map[string]cacheEntry
 }
 
 func NewMemoryCache() *MemoryCache {
-	return &MemoryCache{store: make(map[string][]byte)}
+	return &MemoryCache{store: make(map[string]cacheEntry)}
 }
 
 func (c *MemoryCache) Get(ctx context.Context, key string) ([]byte, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	v, ok := c.store[key]
+	e, ok := c.store[key]
 	if !ok {
-		return nil, fmt.Errorf("cache miss")
+		return nil, errors.New("cache miss")
 	}
-	return v, nil
+	if !e.expiresAt.IsZero() && time.Now().After(e.expiresAt) {
+		return nil, errors.New("cache miss")
+	}
+	return e.value, nil
 }
 
 func (c *MemoryCache) Set(ctx context.Context, key string, value []byte, ttl time.Duration) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.store[key] = value
+	e := cacheEntry{value: value}
+	if ttl > 0 {
+		e.expiresAt = time.Now().Add(ttl)
+	}
+	c.store[key] = e
 	return nil
 }
 

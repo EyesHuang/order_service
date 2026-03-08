@@ -22,7 +22,7 @@ func (r *OrderRepo) FindByID(ctx context.Context, id string) (*domain.Order, err
 	defer r.mu.RUnlock()
 	o, ok := r.store[id]
 	if !ok {
-		return nil, fmt.Errorf("order %s not found", id)
+		return nil, fmt.Errorf("order %s: %w", id, domain.ErrNotFound)
 	}
 	return o, nil
 }

@@ -2,8 +2,11 @@ package domain
 
 import (
 	"context"
-	"time"
+	"errors"
 )
+
+// ErrNotFound is returned by repositories when a requested resource does not exist.
+var ErrNotFound = errors.New("not found")
 
 type User struct {
 	ID    string
@@ -14,10 +17,4 @@ type User struct {
 type UserRepository interface {
 	FindByID(ctx context.Context, id string) (*User, error)
 	Save(ctx context.Context, user *User) error
-}
-
-type CacheService interface {
-	Get(ctx context.Context, key string) ([]byte, error)
-	Set(ctx context.Context, key string, value []byte, ttl time.Duration) error
-	Delete(ctx context.Context, key string) error
 }

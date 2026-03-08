@@ -1,20 +1,26 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 
 	"orderservice/internal/domain"
-	"orderservice/internal/service"
 )
 
+type UserService interface {
+	GetUser(ctx context.Context, id string) (*domain.User, error)
+	CreateUser(ctx context.Context, user *domain.User) error
+}
+
 type UserHandler struct {
-	svc    *service.UserService
+	svc    UserService
 	logger *slog.Logger
 }
 
-func NewUserHandler(svc *service.UserService, logger *slog.Logger) *UserHandler {
+func NewUserHandler(svc UserService, logger *slog.Logger) *UserHandler {
 	return &UserHandler{svc: svc, logger: logger}
 }
 
@@ -34,13 +40,15 @@ func (h *UserHandler) Create(w http.ResponseWriter, r *http.Request) {
 	user := &domain.User{ID: req.ID, Name: req.Name, Email: req.Email}
 	if err := h.svc.CreateUser(r.Context(), user); err != nil {
 		h.logger.ErrorContext(r.Context(), "create user failed", "error", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		writeError(w, err)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(user)
+	if err := json.NewEncoder(w).Encode(user); err != nil {
+		h.logger.ErrorContext(r.Context(), "failed to encode response", "error", err)
+	}
 }
 
 func (h *UserHandler) GetByID(w http.ResponseWriter, r *http.Request) {
@@ -48,10 +56,20 @@ func (h *UserHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 	user, err := h.svc.GetUser(r.Context(), id)
 	if err != nil {
 		h.logger.ErrorContext(r.Context(), "get user failed", "id", id, "error", err)
-		http.Error(w, "user not found", http.StatusNotFound)
+		writeError(w, err)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(user)
+	if err := json.NewEncoder(w).Encode(user); err != nil {
+		h.logger.ErrorContext(r.Context(), "failed to encode response", "error", err)
+	}
+}
+
+func writeError(w http.ResponseWriter, err error) {
+	if errors.Is(err, domain.ErrNotFound) {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	http.Error(w, "internal server error", http.StatusInternalServerError)
 }

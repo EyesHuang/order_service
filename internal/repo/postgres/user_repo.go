@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"orderservice/internal/domain"
@@ -21,6 +22,9 @@ func (r *UserRepo) FindByID(ctx context.Context, id string) (*domain.User, error
 	err := r.db.QueryRowContext(ctx,
 		"SELECT id, name, email FROM users WHERE id = $1", id,
 	).Scan(&user.ID, &user.Name, &user.Email)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("user %s: %w", id, domain.ErrNotFound)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("user repo find by id: %w", err)
 	}

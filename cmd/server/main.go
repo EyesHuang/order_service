@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"log/slog"
 	"net/http"
 	"os"
@@ -10,16 +9,8 @@ import (
 	"syscall"
 	"time"
 
-	_ "github.com/lib/pq"
-	"github.com/redis/go-redis/v9"
-
-	"orderservice/internal/cache"
+	"orderservice/internal/app"
 	"orderservice/internal/config"
-	"orderservice/internal/domain"
-	"orderservice/internal/handler"
-	"orderservice/internal/repo/memory"
-	"orderservice/internal/repo/postgres"
-	"orderservice/internal/service"
 )
 
 func main() {
@@ -33,64 +24,13 @@ func main() {
 		Level: cfg.LogLevel,
 	}))
 
-	var (
-		userRepo  domain.UserRepository
-		orderRepo domain.OrderRepository
-		appCache  domain.CacheService
-	)
-
-	if os.Getenv("DEV_MODE") == "true" {
-		logger.Info("running in dev mode with in-memory store")
-		userRepo = memory.NewUserRepo()
-		orderRepo = memory.NewOrderRepo()
-		appCache = cache.NewMemoryCache()
-	} else {
-		db, err := sql.Open("postgres", cfg.DatabaseURL)
-		if err != nil {
-			logger.Error("failed to open database", "error", err)
-			os.Exit(1)
-		}
-		defer db.Close()
-		db.SetMaxOpenConns(cfg.DBMaxOpenConns)
-		db.SetMaxIdleConns(cfg.DBMaxIdleConns)
-
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := db.PingContext(ctx); err != nil {
-			logger.Error("failed to connect to database", "error", err)
-			os.Exit(1)
-		}
-
-		redisClient := redis.NewClient(&redis.Options{
-			Addr:     cfg.RedisAddr,
-			Password: cfg.RedisPassword,
-		})
-		defer redisClient.Close()
-
-		userRepo = postgres.NewUserRepo(db)
-		orderRepo = postgres.NewOrderRepo(db)
-		appCache = cache.NewRedisCache(redisClient)
+	devMode := os.Getenv("DEV_MODE") == "true"
+	srv, cleanup, err := app.Build(cfg, logger, devMode)
+	if err != nil {
+		logger.Error("failed to build app", "error", err)
+		os.Exit(1)
 	}
-
-	userSvc := service.NewUserService(userRepo, appCache, logger)
-	orderSvc := service.NewOrderService(orderRepo, userRepo, logger)
-
-	userHandler := handler.NewUserHandler(userSvc, logger)
-	orderHandler := handler.NewOrderHandler(orderSvc, logger)
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /users", userHandler.Create)
-	mux.HandleFunc("GET /users/{id}", userHandler.GetByID)
-	mux.HandleFunc("GET /users/{id}/orders", orderHandler.GetByUserID)
-	mux.HandleFunc("POST /orders", orderHandler.Create)
-	mux.HandleFunc("GET /orders/{id}", orderHandler.GetByID)
-
-	srv := &http.Server{
-		Addr:         cfg.HTTPAddr,
-		Handler:      mux,
-		ReadTimeout:  cfg.HTTPReadTimeout,
-		WriteTimeout: cfg.HTTPWriteTimeout,
-	}
+	defer cleanup()
 
 	go func() {
 		logger.Info("server starting", "addr", cfg.HTTPAddr)

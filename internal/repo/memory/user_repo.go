@@ -22,7 +22,7 @@ func (r *UserRepo) FindByID(ctx context.Context, id string) (*domain.User, error
 	defer r.mu.RUnlock()
 	u, ok := r.store[id]
 	if !ok {
-		return nil, fmt.Errorf("user %s not found", id)
+		return nil, fmt.Errorf("user %s: %w", id, domain.ErrNotFound)
 	}
 	return u, nil
 }

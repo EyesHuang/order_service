@@ -1,20 +1,26 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 
 	"orderservice/internal/domain"
-	"orderservice/internal/service"
 )
 
+type OrderService interface {
+	GetOrder(ctx context.Context, id string) (*domain.Order, error)
+	GetOrdersByUser(ctx context.Context, userID string) ([]*domain.Order, error)
+	CreateOrder(ctx context.Context, order *domain.Order) error
+}
+
 type OrderHandler struct {
-	svc    *service.OrderService
+	svc    OrderService
 	logger *slog.Logger
 }
 
-func NewOrderHandler(svc *service.OrderService, logger *slog.Logger) *OrderHandler {
+func NewOrderHandler(svc OrderService, logger *slog.Logger) *OrderHandler {
 	return &OrderHandler{svc: svc, logger: logger}
 }
 
@@ -40,13 +46,15 @@ func (h *OrderHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.svc.CreateOrder(r.Context(), order); err != nil {
 		h.logger.ErrorContext(r.Context(), "create order failed", "error", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		writeError(w, err)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(order)
+	if err := json.NewEncoder(w).Encode(order); err != nil {
+		h.logger.ErrorContext(r.Context(), "failed to encode response", "error", err)
+	}
 }
 
 func (h *OrderHandler) GetByID(w http.ResponseWriter, r *http.Request) {
@@ -54,12 +62,14 @@ func (h *OrderHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 	order, err := h.svc.GetOrder(r.Context(), id)
 	if err != nil {
 		h.logger.ErrorContext(r.Context(), "get order failed", "id", id, "error", err)
-		http.Error(w, "order not found", http.StatusNotFound)
+		writeError(w, err)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(order)
+	if err := json.NewEncoder(w).Encode(order); err != nil {
+		h.logger.ErrorContext(r.Context(), "failed to encode response", "error", err)
+	}
 }
 
 func (h *OrderHandler) GetByUserID(w http.ResponseWriter, r *http.Request) {
@@ -67,10 +77,12 @@ func (h *OrderHandler) GetByUserID(w http.ResponseWriter, r *http.Request) {
 	orders, err := h.svc.GetOrdersByUser(r.Context(), userID)
 	if err != nil {
 		h.logger.ErrorContext(r.Context(), "get orders by user failed", "userID", userID, "error", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		writeError(w, err)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(orders)
+	if err := json.NewEncoder(w).Encode(orders); err != nil {
+		h.logger.ErrorContext(r.Context(), "failed to encode response", "error", err)
+	}
 }

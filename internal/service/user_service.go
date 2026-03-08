@@ -6,18 +6,19 @@ import (
 	"log/slog"
 	"time"
 
+	"orderservice/internal/cache"
 	"orderservice/internal/domain"
 )
 
 type UserService struct {
 	repo   domain.UserRepository
-	cache  domain.CacheService
+	cache  cache.Cache
 	logger *slog.Logger
 }
 
 func NewUserService(
 	repo domain.UserRepository,
-	cache domain.CacheService,
+	cache cache.Cache,
 	logger *slog.Logger,
 ) *UserService {
 	return &UserService{
