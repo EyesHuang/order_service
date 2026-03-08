@@ -30,15 +30,15 @@ func main() {
 	devMode := os.Getenv("DEV_MODE") == "true"
 	app.RegisterProviders(i, devMode)
 
-	srv, err := do.Invoke[*http.Server](i)
+	closer, err := do.Invoke[*app.ServerCloser](i)
 	if err != nil {
 		logger.Error("failed to build app", "error", err)
 		os.Exit(1)
 	}
 
 	go func() {
-		logger.Info("server starting", "addr", cfg.HTTPAddr)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		logger.Info("server starting", "addr", closer.Addr())
+		if err := closer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			logger.Error("server error", "error", err)
 			os.Exit(1)
 		}
